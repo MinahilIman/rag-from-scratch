@@ -2,7 +2,7 @@
 
 Scholarship guidelines are long PDFs, and it is hard to find one rule in them. This tool answers questions about Hungary, Japan and Korea scholarships, cites the exact chunk, and says "I don't know" when the documents don't cover it. No RAG framework.
 
-**Demo video (2 min):** ADD LINK HERE
+**Demo video (2 min):** https://www.loom.com/share/1de780d7037844ed9d07a05f346d076e
 
 ## Results
 
