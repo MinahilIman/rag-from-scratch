@@ -1,74 +1,72 @@
-# RAG v0 over scholarship documents
+# RAG from Scratch: scholarship questions with citations
 
-Ask a question about scholarship guidelines (Hungary, Japan, Korea). You get an answer with citations, or "I don't know" if the documents don't cover it. No RAG framework.
+Scholarship guidelines are long PDFs, and it is hard to find one rule in them. This tool answers questions about Hungary, Japan and Korea scholarships, cites the exact chunk, and says "I don't know" when the documents don't cover it. No RAG framework.
 
-## Run it
+**Demo video (2 min):** ADD LINK HERE
+
+## Results
+
+| Measure | Value |
+|---|---|
+| Recall@5 (final) | 9/16 = 0.56 |
+| Cost per answer | about $0.0006 (about $0.60 per 1,000) |
+| Average tokens | 1170 input, 102 output |
+
+Golden set: 20 questions in `golden.json`, 4 of each type. The 4 must-refuse questions have no source, so recall is measured on the other 16.
+
+| Type | v0 vector | v1 hybrid | Final (vector) |
+|---|---|---|---|
+| direct | 4/4 | 4/4 | 4/4 |
+| paraphrase | 2/4 | 0/4 | 2/4 |
+| exact_term | 3/4 | 4/4 | 3/4 |
+| multi_part | 0/4 | 0/4 | 0/4 |
+| **Total** | **9/16** | **8/16** | **9/16** |
+
+Cost is measured on 10 golden questions (`cost.py`) with list prices of $0.30 input and $2.50 output per 1M tokens. Question embedding is not included.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    A[PDFs in docs/] --> B[Extract text] --> C[Chunk 800/150] --> D[Embed] --> E[(index.json)]
+    Q[Question] --> F[Embed] --> G[Cosine search, top 5]
+    E --> G --> H[Gemini answers from those chunks]
+    H --> I{Quote really in chunk?}
+    I -->|yes| J[Answer with citations]
+    I -->|no| K[I don't know]
+```
+
+## Decisions
+
+- **Chunk size:** 800 characters with 150 overlap, so a sentence cut at a boundary still appears whole more often. I did not tune it.
+- **Retriever:** plain vector search. I tried BM25 + vector (RRF) and it scored 8/16 against 9/16. One question is a very small difference, so I kept the simpler one.
+- **k = 5:** recall is measured at 5, and it keeps the prompt small. I did not compare other values.
+- **Refusal:** the model can say the question is unanswerable, and the code also drops any citation whose quote is not really in the chunk. With no valid citation left, the answer is "I don't know".
+
+## A messy PDF
+
+`Checklist_2027-hungary.pdf` is a table of which documents each applicant uploads. Normal text and footnotes came out fine. Some words broke (`Recommendatio n`, `secondar y`), and the table lost its layout, so the tick marks are no longer tied to a document name. The system can list the documents, but it can't reliably say which ones are needed for a given degree level.
+
+## Limits
+
+- All 4 multi-part questions failed: one search for two facts tends to find only one.
+- A quote check proves the quote exists, not that it fully supports the answer.
+- Guidelines change, so always check the official site before applying.
+
+## Setup
+
 1. Install [uv](https://docs.astral.sh/uv/)
 2. Copy `.env.example` to `.env` and add your Gemini API key
-3. `uv run ask.py "your question"`
+3. Ask: `uv run ask.py "What is the age limit for the GKS graduate scholarship?"`
+4. Re-run the numbers: `uv run eval.py` and `uv run cost.py`
 
-`index.json` (the saved embeddings) is committed, so a fresh clone answers right away. If the documents change, the index is rebuilt automatically, which takes a few minutes.
+`index.json` is committed, so a fresh clone does not need to embed the documents again.
 
-## How it works
-load PDFs → chunk → embed → cosine search (top 5) → answer from those chunks only
+## Documents
 
-Every citation has a source file, chunk id and a short quote. I check that each quote really appears in the retrieved chunk. If none do, the answer becomes "I don't know". This catches made-up quotes, but it cannot tell whether a quote fully proves the answer, so I read the citations myself too.
+10 public scholarship guideline PDFs in `docs/`, downloaded 17 Dec 2026.
 
-## Chunk size
-800 characters with 150 overlap, the suggested starting point. The overlap helps when a sentence is cut at a chunk boundary. Not tuned yet (Week 6).
-
-## Documents (10 PDFs in `docs/`, downloaded 17 Dec 2026)
-All public scholarship guidelines. Some are copies hosted on other sites, as noted.
-
-Stipendium Hungaricum (Hungary), official site:
-- masters-call-2027-2028-hungary.pdf: https://stipendiumhungaricum.hu/wp-content/uploads/2026/12/BA_MA_OTM_Call_for_Applications_2027_28.pdf
-- PhD_Call_for_Applications_2027_28-hungary.pdf: https://stipendiumhungaricum.hu/wp-content/uploads/2026/12/PhD_Call_for_Applications_2027_28.pdf
-- documents-for-undergraduate-hungary.pdf: https://stipendiumhungaricum.hu/wp-content/uploads/2026/12/document-for-applicants-ba-ma-otm_27.pdf
-- document-for-applicants-phd_27-hungary.pdf: https://stipendiumhungaricum.hu/wp-content/uploads/2026/12/document-for-applicants-phd_27.pdf
-- Checklist_2027-hungary.pdf: https://stipendiumhungaricum.hu/wp-content/uploads/2026/12/Checklist_2027.pdf
-
-MEXT (Japan):
-- research-student-embassy-route-mext.pdf: https://www.mh.emb-japan.go.jp/files/101016370.pdf
-- university-recommendation-special-mext.pdf: https://www.mext.go.jp/content/20261209-mxt-kotokoku01-000053940_02.pdf
-- university-recommendation-mext.pdf: https://www.mext.go.jp/content/20261209-mxt-kotokoku01-000053957_02.pdf
-
-Global Korea Scholarship:
-- 2026-GKS-G-Application-Guidelines-English.pdf (graduate, 2026 edition, copy on an Italian government site): https://www.esteri.it/wp-content/uploads/2026/02/2026-GKS-G-Application-Guidelines-English.pdf
-- 2027-undergraduate-guidelines-GKS.pdf (copy on a third-party site): https://partiuintercambio.org/wp-content/uploads/2026/09/2027-GKS-U-bolsa-para-graduacao-na-coreia.pdf
-
-## Known limits
-- Chunk text does not include the file name, so a question that does not name the scholarship can retrieve chunks from the wrong one.
-- Answers come from guidelines that can change. Always check the official site before applying.
--
--
--
-## Evaluation (Assignment 6)
-
-20 golden questions, 4 of each type. The 4 must-refuse questions have no
-source, so recall@5 is measured on the other 16.
-
-Change from v0 to v1: added BM25 keyword search to vector search, merged with RRF.
-
-| Type        | v0 (vector)  | v1 (hybrid)  |
-|-------------|--------------|--------------|
-| direct      | 4/4          | 4/4          |
-| paraphrase  | 2/4          | 0/4          |
-| exact_term  | 3/4          | 4/4          |
-| multi_part  | 0/4          | 0/4          |
-| **Total**   | **9/16 = 0.56** | **8/16 = 0.50** |
-
-### What happened
-- Keyword search fixed one exact-term question (TOPIK exam numbers).
-- It lost two paraphrase questions (rent and marks below 80%). My guess is that
-  these use different words from the documents, so keyword matching added noise.
-- One of those two is partly a limit of my golden set. For "below 80%", v1 found
-  an FAQ chunk that also answers it, but I had only marked the other passage.
-  I did not change the golden set after seeing the results.
-- All multi-part questions failed in both versions. Each time, only one of the two
-  needed facts was in the top 5. A likely reason is that one search for two
-  things favours one of them.
-- With only 16 questions, a difference of one question is too small to say
-  v0 is really better.
-
-### What I would try next
-Split a multi-part question into two searches and combine the results.
+- Stipendium Hungaricum (5 files), from [stipendiumhungaricum.hu](https://stipendiumhungaricum.hu)
+- MEXT (3 files), from the [MEXT site](https://www.mext.go.jp) and the [Japanese embassy](https://www.mh.emb-japan.go.jp)
+- GKS graduate (2026 edition), a copy hosted on [esteri.it](https://www.esteri.it/wp-content/uploads/2026/02/2026-GKS-G-Application-Guidelines-English.pdf)
+- GKS undergraduate (2027), a copy on a [third-party site](https://partiuintercambio.org/wp-content/uploads/2026/09/2027-GKS-U-bolsa-para-graduacao-na-coreia.pdf)
